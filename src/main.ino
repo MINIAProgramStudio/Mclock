@@ -12,8 +12,11 @@
 using namespace std;
 
 TTGOClass *ttgo;
+AXP20X_Class *power;
 
-#define BRIGHTNESS 50 // percentage
+#define BRIGHTNESS 25 // percentage
+#define DISPLAY_OFF_TIME 10 // seconds
+#define SLEEP_WAKEUP_DELAY 100 // milliseconds
 
 #define LENGTH_OF_TOUCH_BUFER 50
 #define TIME_OF_TOUCH_BUFER 500 // milliseconds
@@ -29,6 +32,15 @@ TTGOClass *ttgo;
 #define MAIN_COLOR TFT_WHITE
 #define UNMAIN_COLOR1 TFT_GREEN
 #define UNMAIN_COLOR2 TFT_RED
+
+int menu = true;
+
+class T_Settings{
+  public:
+  bool display_on = true;
+  int brightness = BRIGHTNESS;
+  int display_off_time = DISPLAY_OFF_TIME;
+} setted;
 
 bool rtcIrq = false;
 char buf[128];
@@ -53,7 +65,7 @@ class T_touch
   int start_y = -1;
 
   public:
-
+  unsigned long last_touch = millis();
 
   void begin(){
     int i = 0;
@@ -65,6 +77,7 @@ class T_touch
   }//void begin end
 
   void update(){
+
     int i = 0;
     while( i < LENGTH_OF_TOUCH_BUFER - 1 ){
       bufer_x[i+1] = bufer_x[i];
@@ -76,6 +89,7 @@ class T_touch
     if( newx < 240 && newy < 240 && newx >= 0 && newy >= 0 && ttgo->touched()){
       bufer_x[0] = newx;
       bufer_y[0] = newy;
+      last_touch = millis();
       if(bufer_x[1] == -1 && bufer_y[1] == -1){
         start_x = newx;
         start_y = newy;
@@ -141,20 +155,53 @@ class T_touch
 
 } ts;
 
+int last_b_percent = 100;
+
+void print_charge(){
+  ttgo->tft->setCursor( 0, 0 );
+  ttgo->tft->setTextSize( 1 );
+  ttgo->tft->setTextColor( MAIN_COLOR );
+  int b_percent = power->getBattPercentage();
+  if( b_percent < last_b_percent || b_percent > last_b_percent + 1){
+    last_b_percent = b_percent;
+  }
+  ttgo->tft->print( last_b_percent );
+  ttgo->tft->print( "%" );
+  if( last_b_percent < 100){
+    ttgo->tft->print( " " );
+    if( last_b_percent < 10){
+      ttgo->tft->print( " " );
+    }
+  }
+}
+
 void update_all(){
+  Serial.println( power->getVbusCurrent() );
   delayMicroseconds( DELAY_OF_TOUCH_BUFER - ( micros() % DELAY_OF_TOUCH_BUFER ) );
   ts.update();
+  if( millis() > ts.last_touch + setted.display_off_time * 1000 && setted.display_on ){
+    ttgo->setBrightness( 0 );
+    setted.display_on = false;
+  }else if( ts.was_touched( 120, 120, 120) && setted.display_on == false ){
+    ttgo->setBrightness( setted.brightness );
+    setted.display_on = true;
+
+  }
+  print_charge();
+
 }
 
 class T_programs{
 public:
+  bool needs_update = true;
   int current = DEFAULT_PROGRAM;
+  bool sleep = false;
 
   void begin(){
-    //clock start
 
-    //clock end
   }//void begin() end
+
+
 
   unsigned long last_time_get = millis();
   void clock(){
@@ -162,6 +209,8 @@ public:
       ttgo->tft->drawCircle( 120, 100, 100, MAIN_COLOR );
     while(true){
       update_all();
+
+
       if(ts.swipe( 0, 0, 239, 239, 60, 60 )){
         break;
       }
@@ -208,6 +257,13 @@ public:
       ttgo->tft->setTextColor( MAIN_COLOR, BACKGROUND_COLOR );
       ttgo->tft->setTextSize( 3 );
       ttgo->tft->print( ttgo->rtc->formatDateTime() );
+
+      ttgo->tft->setCursor( 0, 0 );
+      ttgo->tft->setTextFont( 0 );
+      ttgo->tft->setTextColor( MAIN_COLOR, BACKGROUND_COLOR );
+      ttgo->tft->setTextSize( 2 );
+
+
     }
   }//void clock() end
 
@@ -217,7 +273,7 @@ public:
       int now_setting = DEFAULT_SETTING;
       ttgo->tft->print("settings");
 
-      bool needs_update = true;
+
       int time_setting = 0;
       int new_year = 2021;
       int new_month = 6;
@@ -227,6 +283,7 @@ public:
 
     while( true ){
       update_all();
+
       if(ts.swipe( 0, 0, 239, 239, 60, 60 )) return;
       if( ts.swipe( 0, 120, 239, 120, 60, 120 ) ){
         now_setting--;
@@ -243,7 +300,7 @@ public:
           switch( time_setting ){
             case 0:
               if( needs_update ){
-                ttgo->tft->fillRect( 0, 0, 240, 240, BACKGROUND_COLOR );
+                ttgo->tft->fillScreen( BACKGROUND_COLOR );
                 ttgo->tft->setCursor( 0, 0 );
                 ttgo->tft->setTextSize( 3 );
                 ttgo->tft->setTextFont( 0 );
@@ -273,7 +330,7 @@ public:
               }
             case 1:
             if( needs_update ){
-              ttgo->tft->fillRect( 0, 0, 240, 240, BACKGROUND_COLOR );
+              ttgo->tft->fillScreen( BACKGROUND_COLOR );
               ttgo->tft->setCursor( 0, 0 );
               ttgo->tft->setTextSize( 3 );
               ttgo->tft->setTextFont( 0 );
@@ -306,7 +363,7 @@ public:
             }break;
             case 2:
             if( needs_update ){
-              ttgo->tft->fillRect( 0, 0, 240, 240, BACKGROUND_COLOR );
+              ttgo->tft->fillScreen( BACKGROUND_COLOR );
               ttgo->tft->setCursor( 0, 0 );
               ttgo->tft->setTextSize( 3 );
               ttgo->tft->setTextFont( 0 );
@@ -370,7 +427,7 @@ public:
             break;
             case 3:
             if( needs_update ){
-              ttgo->tft->fillRect( 0, 0, 240, 240, BACKGROUND_COLOR );
+              ttgo->tft->fillScreen( BACKGROUND_COLOR );
               ttgo->tft->setCursor( 0, 0 );
               ttgo->tft->setTextSize( 3 );
               ttgo->tft->setTextFont( 0 );
@@ -404,7 +461,7 @@ public:
             break;
             case 4:
             if( needs_update ){
-              ttgo->tft->fillRect( 0, 0, 240, 240, BACKGROUND_COLOR );
+              ttgo->tft->fillScreen( BACKGROUND_COLOR );
               ttgo->tft->setCursor( 0, 0 );
               ttgo->tft->setTextSize( 3 );
               ttgo->tft->setTextFont( 0 );
@@ -448,7 +505,7 @@ public:
 
           case 1:
             if( needs_update ){
-              ttgo->tft->fillRect( 0, 0, 240, 240, BACKGROUND_COLOR );
+              ttgo->tft->fillScreen( BACKGROUND_COLOR );
               ttgo->tft->setCursor( 0, 0 );
               ttgo->tft->setTextSize( 3 );
               ttgo->tft->setTextFont( 0 );
@@ -497,6 +554,14 @@ void setup() {
   ts.begin();
   program.begin();
 
+  power = ttgo->power;
+  power->adc1Enable(
+        AXP202_VBUS_VOL_ADC1 |
+        AXP202_VBUS_CUR_ADC1 |
+        AXP202_BATT_CUR_ADC1 |
+        AXP202_BATT_VOL_ADC1,
+        true);
+
   Serial.begin( 115200 );
   ttgo->tft->setTextFont(2);
   ttgo->tft->setTextSize(1);
@@ -507,12 +572,14 @@ void setup() {
 
 
 void loop() {
+
+  menu = true;
   ttgo->tft->fillScreen( BACKGROUND_COLOR );
   ttgo->tft->setTextColor( UNMAIN_COLOR1 );
   ttgo->tft->setCursor( 0, 0 );
   ttgo->tft->setTextFont( 0 );
   ttgo->tft->setTextSize( 1 );
-  ttgo->tft->print("MClock V1 menu");
+  ttgo->tft->print("MClock V2 menu");
   ttgo->tft->setTextColor( MAIN_COLOR );
   switch( program.current ){
     case 0: icons.clock(); break;
@@ -520,6 +587,7 @@ void loop() {
     default: ttgo->tft->print(" UNDEFINED");break;
   }
   while( true ){
+
     update_all();
     if( ts.swipe( 0, 120, 239, 120, 60, 90 ) ){
       program.current--;
@@ -533,9 +601,11 @@ void loop() {
     }
     if(ts.was_touched(120,120,30)){
       switch(program.current){
+        menu = false;
         case 0: program.clock(); break;
         case 1: program.settings(); break;
       }
+      menu = true;
       break;
     }
   }
